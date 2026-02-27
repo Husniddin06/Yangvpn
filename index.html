@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>TurboNet X Domination</title>
+
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr/dist/jsQR.js"></script>
+
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap');
+
+*{margin:0;padding:0;box-sizing:border-box}
+body{
+font-family:'Inter',sans-serif;
+background:radial-gradient(circle at 30% 20%,#001a12,#000);
+color:#fff;
+padding:20px;
+perspective:1000px;
+overflow-x:hidden;
+}
+
+.container{max-width:520px;margin:auto}
+
+h1{
+text-align:center;
+font-size:34px;
+font-weight:800;
+background:linear-gradient(90deg,#00ff99,#00f5ff);
+-webkit-background-clip:text;
+-webkit-text-fill-color:transparent;
+margin-bottom:6px;
+}
+
+.subtitle{text-align:center;opacity:.7;margin-bottom:20px}
+
+.card{
+background:rgba(0,255,150,0.05);
+border:1px solid rgba(0,255,150,0.25);
+backdrop-filter:blur(25px);
+padding:20px;
+border-radius:22px;
+margin-bottom:20px;
+transition:.4s;
+box-shadow:0 0 25px rgba(0,255,150,0.15);
+transform-style:preserve-3d;
+}
+
+.card:hover{
+transform:rotateX(4deg) rotateY(-4deg);
+box-shadow:0 0 60px rgba(0,255,150,0.6);
+}
+
+.plan{
+padding:14px;
+border-radius:14px;
+margin-bottom:10px;
+cursor:pointer;
+background:rgba(0,255,150,0.05);
+transition:.3s;
+}
+.plan:hover{background:rgba(0,255,150,0.2)}
+.selected{border:2px solid #00ff99;box-shadow:0 0 25px #00ff99}
+
+button{
+width:100%;
+padding:14px;
+border:none;
+border-radius:14px;
+font-weight:700;
+cursor:pointer;
+background:linear-gradient(90deg,#00ff99,#00f5ff);
+color:#000;
+transition:.3s;
+margin-top:10px;
+}
+button:hover{transform:scale(1.05);box-shadow:0 0 35px #00ff99}
+
+input,textarea{
+width:100%;
+padding:12px;
+border-radius:12px;
+border:none;
+margin-top:10px;
+background:#111;
+color:#00ff99;
+outline:none;
+}
+
+.status{text-align:center;font-weight:600;margin-bottom:10px}
+.progress{height:8px;background:rgba(0,255,150,0.1);border-radius:10px;overflow:hidden;margin-bottom:15px}
+.bar{height:100%;width:0%;background:linear-gradient(90deg,#00ff99,#00f5ff);transition:1s}
+
+.small{font-size:12px;opacity:.7}
+.green{color:#00ff99}
+.red{color:#ff4d4d}
+
+.loader{
+border:4px solid rgba(0,255,150,.15);
+border-top:4px solid #00ff99;
+border-radius:50%;
+width:35px;height:35px;
+animation:spin 1s linear infinite;
+margin:15px auto;
+display:none;
+}
+@keyframes spin{0%{transform:rotate(0)}100%{transform:rotate(360deg)}}
+
+.qr{width:180px;margin:10px auto;display:block;border-radius:20px;box-shadow:0 0 40px #00ff99;cursor:pointer}
+
+canvas{display:none;margin-top:10px;border-radius:12px}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<h1>TurboNet X Domination</h1>
+<div class="subtitle">Elite Neon • Growth Engine • Unlimited Power</div>
+
+<div class="status" id="status"></div>
+<div class="progress"><div class="bar" id="bar"></div></div>
+
+<div class="card">
+<h3>Тарифы</h3>
+<div class="plan" onclick="selectPlan(30,this)">1 месяц — 75₽</div>
+<div class="plan" onclick="selectPlan(90,this)">3 месяца — 200₽ 🔥</div>
+<div class="plan" onclick="selectPlan(180,this)">6 месяцев — 350₽</div>
+</div>
+
+<div class="card">
+<h3>Промокод</h3>
+<input id="promo" placeholder="Введите код">
+<button onclick="applyPromo()">Применить</button>
+<div id="promoStatus" class="small"></div>
+</div>
+
+<div class="card">
+<h3>Referral система (10 человек = +30 дней)</h3>
+<div class="small">Ваша ссылка:</div>
+<div id="refLink" class="green small"></div>
+<div class="small">Приглашено: <span id="refCount">0</span>/10</div>
+<div class="progress"><div class="bar" id="refBar"></div></div>
+<button onclick="share()">Поделиться</button>
+</div>
+
+<div class="card">
+<h3>Оплата</h3>
+<img src="qr.jpg" class="qr" onclick="zoomQR()">
+<button onclick="pay()">Оплатить</button>
+<button onclick="startScanner()">Сканировать QR</button>
+<div class="loader" id="loader"></div>
+<canvas id="canvas"></canvas>
+</div>
+
+<div class="card">
+<h3>Daily Bonus Spin</h3>
+<button onclick="spin()">Крутить</button>
+<div id="spinResult" class="small"></div>
+</div>
+
+</div>
+
+<script>
+const tg=window.Telegram.WebApp;
+tg.expand();
+
+let selected=0;
+let bonus=0;
+
+let db=JSON.parse(localStorage.getItem("turboGod"))||{};
+const user=tg.initDataUnsafe?.user?.id||"demo";
+
+if(!db[user]) db[user]={ref:0};
+save();
+
+const status=document.getElementById("status");
+const bar=document.getElementById("bar");
+const loader=document.getElementById("loader");
+const refCount=document.getElementById("refCount");
+const refBar=document.getElementById("refBar");
+
+function save(){localStorage.setItem("turboGod",JSON.stringify(db))}
+
+function selectPlan(days,el){
+selected=days;
+document.querySelectorAll(".plan").forEach(p=>p.classList.remove("selected"));
+el.classList.add("selected");
+bar.style.width="30%";
+}
+
+function applyPromo(){
+let code=document.getElementById("promo").value.trim();
+if(code==="DOM"){
+bonus+=7;
+document.getElementById("promoStatus").innerHTML="<span class='green'>+7 дней</span>";
+}else{
+document.getElementById("promoStatus").innerHTML="<span class='red'>Неверный код</span>";
+}
+}
+
+function pay(){
+if(!selected){alert("Выберите тариф");return;}
+loader.style.display="block";
+bar.style.width="70%";
+
+setTimeout(()=>{
+bar.style.width="100%";
+loader.style.display="none";
+
+let total=selected+bonus;
+
+if(db[user].ref>=10){
+total+=30;
+}
+
+let expire=new Date();
+expire.setDate(expire.getDate()+total);
+
+db[user].expire=expire;
+save();
+update();
+},2500);
+}
+
+function update(){
+if(!db[user].expire){
+status.innerHTML="<span class='red'>Подписка не активна</span>";
+}else{
+let now=new Date();
+let expire=new Date(db[user].expire);
+if(now>=expire){
+status.innerHTML="<span class='red'>Подписка истекла</span>";
+delete db[user].expire;
+save();
+}else{
+let diff=Math.floor((expire-now)/1000);
+let d=Math.floor(diff/86400);
+let h=Math.floor((diff%86400)/3600);
+let m=Math.floor((diff%3600)/60);
+status.innerHTML="<span class='green'>Активно: "+d+"д "+h+"ч "+m+"м</span>";
+}
+}
+
+refCount.innerText=db[user].ref;
+refBar.style.width=(db[user].ref*10)+"%";
+}
+
+function generateRef(){
+let link="https://t.me/TurboNet_RU_bot?start=music_yt_0fYpjWjwcmU_"+user;
+document.getElementById("refLink").innerText=link;
+}
+
+function share(){
+navigator.clipboard.writeText(document.getElementById("refLink").innerText);
+alert("Ссылка скопирована");
+}
+
+function spin(){
+let r=Math.floor(Math.random()*3);
+if(r===0){bonus+=3;document.getElementById("spinResult").innerHTML="+3 дня";}
+if(r===1){bonus+=5;document.getElementById("spinResult").innerHTML="+5 дней";}
+if(r===2){document.getElementById("spinResult").innerHTML="Повезёт завтра";}
+}
+
+function zoomQR(){
+const modal=document.createElement("div");
+modal.style.cssText="position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center";
+const img=document.createElement("img");
+img.src="qr.jpg";
+img.style.maxWidth="90%";
+img.style.borderRadius="20px";
+modal.appendChild(img);
+modal.onclick=()=>modal.remove();
+document.body.appendChild(modal);
+}
+
+function startScanner(){
+const video=document.createElement("video");
+const canvas=document.getElementById("canvas");
+const ctx=canvas.getContext("2d");
+
+navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}})
+.then(stream=>{
+video.srcObject=stream;
+video.play();
+canvas.style.display="block";
+
+requestAnimationFrame(function scan(){
+if(video.readyState===video.HAVE_ENOUGH_DATA){
+canvas.width=video.videoWidth;
+canvas.height=video.videoHeight;
+ctx.drawImage(video,0,0);
+const imageData=ctx.getImageData(0,0,canvas.width,canvas.height);
+const code=jsQR(imageData.data,imageData.width,imageData.height);
+if(code){
+window.open(code.data,"_blank");
+stream.getTracks().forEach(t=>t.stop());
+canvas.style.display="none";
+return;
+}
+}
+requestAnimationFrame(scan);
+});
+});
+}
+
+setInterval(update,60000);
+update();
+generateRef();
+</script>
+
+</body>
+</html>
